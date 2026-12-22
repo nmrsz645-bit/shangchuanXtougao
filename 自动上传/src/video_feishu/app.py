@@ -7,6 +7,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from .automation import AutoUploadCoordinator
 from .config import JsonSettingsStore, RetryStore, SecretStore, Settings, app_data_dir
+from .maintenance import LOG_BACKUP_COUNT, cleanup_upload_logs
 from .models import PreviewItem
 from .service import OfficialFeishuGateway, PreviewResult, TaskService, mark_uploaded_names
 from .startup import set_auto_start
@@ -33,7 +34,7 @@ def preview_row_values(item: PreviewItem) -> tuple[str, str, str, str, str, str,
 def configure_logging() -> None:
     log_dir = app_data_dir() / "logs"
     log_dir.mkdir(parents=True, exist_ok=True)
-    handler = RotatingFileHandler(log_dir / "video-feishu.log", maxBytes=5_000_000, backupCount=5, encoding="utf-8")
+    handler = RotatingFileHandler(log_dir / "video-feishu.log", maxBytes=5_000_000, backupCount=LOG_BACKUP_COUNT, encoding="utf-8")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=[handler])
 
 
@@ -70,6 +71,7 @@ class VideoFeishuApp:
         self.auto_start_var.trace_add("write", self._settings_changed)
         self.auto_execute_var.trace_add("write", self._settings_changed)
         self.write_upload_success_var.trace_add("write", self._settings_changed)
+        self._cleanup_files()
         self._refresh_stats()
         self.root.after(60_000, self._stats_tick)
         if self.auto_execute_var.get():
@@ -183,6 +185,13 @@ class VideoFeishuApp:
         self.settings_store.save(self._settings())
         if app_id and secret:
             self.secret_store.set(app_id, secret)
+
+    def _cleanup_files(self):
+        try:
+            cleanup_upload_logs(self.stats_store.path.parent)
+            self.stats_store.cleanup_empty_files()
+        finally:
+            self.root.after(3_600_000, self._cleanup_files)
 
     def _refresh_stats(self):
         try:

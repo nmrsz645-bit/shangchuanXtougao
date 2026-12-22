@@ -2,7 +2,7 @@ import threading
 import time
 from pathlib import Path
 from .run_once import run_once
-from .runtime_log import cleanup_logs, get_logger
+from .runtime_log import get_logger
 from .storage import StateStore
 
 
@@ -21,7 +21,6 @@ class PostingWorker:
         store = StateStore(self.base_dir)
         store.initialize()
         while not self.stop_event.is_set():
-            cleanup_logs(self.base_dir)
             try:
                 result = run_once(self.base_dir)
                 self.logger.info("worker_result=%s", result)

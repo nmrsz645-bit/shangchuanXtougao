@@ -1,10 +1,10 @@
-# 上传 + 投稿中心 1.0.20 维护交接
+# 上传 + 投稿中心 1.0.21 维护交接
 
 ## 先读与版本边界
 
 - 用户操作先读 README.md；维护先读本文件和 AGENTS.md，再打开任务涉及的模块。
 - 跨电脑安装、实际构建命令、两处正式 JSON、OSS key、网站卡片/catalog、验收与回滚统一维护在 [docs/RELEASE-GUIDE.md](https://github.com/nmrsz645-bit/shangchuanXtougao/blob/main/docs/RELEASE-GUIDE.md)；生产操作须另有对应授权。
-- 产品版本来自 `API投稿2.0/version.json`。**1.0.20** 在 `storage.py` 对尚无模式记录的方案默认启用自动代理，保留明确关闭的记录。后台升档后，`desktop_app.py` 刷新方案额度。**1.0.19** 在 `storage.py` 通过 SQLite 事务同步档位与项目额度，`run_once.py` 跨日时按新日重选项目，`tracking.py` 按日期统计待补写并保护原记录。**1.0.18** 的长稿页拆列解析由 `posting_service.py` 处理。发布状态以 OSS 正式清单和对应验收记录为准。
+- 产品版本来自 `API投稿2.0/version.json`。**1.0.21** 新增 72 小时自动清理及统计写入保护，具体范围见下文。**1.0.20** 在 `storage.py` 对尚无模式记录的方案默认启用自动代理，保留明确关闭的记录。后台升档后，`desktop_app.py` 刷新方案额度。**1.0.19** 在 `storage.py` 通过 SQLite 事务同步档位与项目额度，`run_once.py` 跨日时按新日重选项目，`tracking.py` 按日期统计待补写并保护原记录。**1.0.18** 的长稿页拆列解析由 `posting_service.py` 处理。发布状态以 OSS 正式清单和对应验收记录为准。
 - 仓库：`https://github.com/nmrsz645-bit/shangchuanXtougao`，正式分支 `main`。
 - 上传完成/IAA 修复源码基线：`a0ada8ea1a6637aad4c98febd713addc53683380`。
 - 2026-10-31 GitHub 维护发行仍为 1.0.17：清空新用户预填账号、完善构建和文档；准确发行提交由不可变 `v1.0.17` 标签与包内 `BUILD-INFO.json.sourceCommit` 给出。
@@ -90,8 +90,15 @@ CI `.github/workflows/offline-tests.yml` 运行 Windows/Ubuntu Python 3.13 离�
 示例为空值，不含账号、token 或可用 Secret。用户通过 GUI 保存实际配置，不自动复制示例覆盖已有文件。
 飞书凭证由自己的企业自建应用取得；千川凭证/回调由自己的开放平台应用及本人授权取得；表格链接、小程序 App ID、素材库广告账号均由各自后台核对。具体步骤见 README“首次配置”。
 不得伪造授权回调，不提交回调链接、tokens.json、真实 .env 或浏览器 Cookie。上传 Secret 使用 keyring；壳/API 还会保存本机 JSON 凭证，应限制访问。
-源码数据：根共享设置、`API投稿2.0/config,data,logs`、`自动上传/个人数据`；冻结程序数据位于 `app/` 对应目录，上传默认 `app/个人数据`。`AUTO_UPLOAD_DATA_DIR` 只重定向上传模块。
-这些都是用户数据：不清空、不打包、不读其凭证做发布验证。修改/迁移前保护原文件、SQLite 及 WAL/SHM、媒体、队列、浏览器资料和回滚目录。
+源码数据使用根共享设置、`API投稿2.0/config,data,logs` 和仓库根目录的 `个人数据`。冻结程序数据位于 `app/` 对应目录，上传默认 `app/个人数据`。`AUTO_UPLOAD_DATA_DIR` 只重定向上传模块。
+这些都是用户数据，不清空、不打包、不读其凭证做发布验证。修改或迁移前保护原文件、SQLite 及 WAL/SHM、媒体、队列、浏览器资料和回滚目录。
+
+### 72 小时清理（1.0.21 起）
+
+- 投稿端由 `runtime_log.get_logger` 在启动时检查，`DesktopApp._cleanup_logs` 每小时再检查。只处理 `API投稿2.0/logs/worker.log.YYYY-MM-DD`，投稿循环不再扫描目录。
+- 上传端由 `VideoFeishuApp._cleanup_files` 在首次读统计前及每小时调用。`maintenance.py` 只处理上传数据目录下 `logs/video-feishu.log.1` 至 `.5`、`logs/real-upload.log.1` 至 `.5`，以及没有任何非零字节的 `daily_stats.json`、`daily_stats.tmp` 和 `.daily_stats-write-????????.tmp`。统计清理和读写共用一个锁，新写入使用独立临时文件，落盘后替换。
+- 只清理最后修改时间严格早于检查时刻 72 小时的普通文件。遇到目录链接、重解析点、硬链接或访问错误就跳过。保留有内容的统计文件、任务、队列、视频、登录资料和更新备份。旧版单独上传工具的 `cleanup_old_versions` 不属于中心的清理流程，勿在中心调用。
+- 离线回归入口为 `API投稿2.0/tests/test_runtime_log.py`、`自动上传/tests/test_maintenance.py` 和 `自动上传/tests/test_tracking.py`。
 
 ## 完整 Windows 构建
 

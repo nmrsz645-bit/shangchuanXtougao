@@ -1,10 +1,13 @@
 from datetime import date
 import json
+import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 import threading
 from typing import Callable
 
 from .config import app_data_dir
+from .maintenance import cleanup_empty_stats
 
 
 class TrackingReadError(RuntimeError):
@@ -28,6 +31,10 @@ class DailyStatsStore:
         self.today = today or (lambda: date.today().isoformat())
         self._lock = threading.Lock()
 
+    def cleanup_empty_files(self, now: float | None = None) -> None:
+        with self._lock:
+            cleanup_empty_stats(self.path, now)
+
     def _load(self) -> dict:
         current = self.today()
         empty = {"date": current, "success": 0, "failure": 0, "events": {}}
@@ -47,9 +54,22 @@ class DailyStatsStore:
 
     def _save(self, rows: dict) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.path.with_suffix(".tmp")
-        temp.write_text(json.dumps(rows, ensure_ascii=False, indent=2), "utf-8")
-        temp.replace(self.path)
+        # A previous daily_stats.tmp may contain the only readable copy after a crash.
+        payload = json.dumps(rows, ensure_ascii=False, indent=2)
+        stream = NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=self.path.parent,
+            prefix=f".{self.path.stem}-write-", suffix=".tmp", delete=False,
+        )
+        temp = Path(stream.name)
+        try:
+            with stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            temp.replace(self.path)
+        except OSError:
+            temp.unlink(missing_ok=True)
+            raise
 
     @staticmethod
     def _key(path: Path) -> str:

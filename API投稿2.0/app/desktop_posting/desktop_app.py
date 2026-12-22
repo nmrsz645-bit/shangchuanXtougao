@@ -10,6 +10,7 @@ from .settings import AppSettings, load_settings, save_settings
 from .storage import StateStore
 from .models import ProjectRef
 from .worker import PostingWorker
+from .runtime_log import cleanup_logs
 
 
 class DesktopApp:
@@ -22,9 +23,17 @@ class DesktopApp:
             root.title("API 投稿 2.0"); root.geometry("980x650")
         self.tabs = ttk.Notebook(root); self.tabs.pack(fill="both", expand=True, padx=8, pady=8)
         self._build_auth(); self._build_catalog(); self._build_plan(); self._build_status()
+        # get_logger cleans once at startup. Continue even when posting is paused.
+        self.root.after(3_600_000, self._cleanup_logs)
         if auto_start:
             self.tabs.select(3)
             self.root.after(1200, self.start_worker)
+
+    def _cleanup_logs(self):
+        try:
+            cleanup_logs(self.base_dir)
+        finally:
+            self.root.after(3_600_000, self._cleanup_logs)
 
     def _build_auth(self):
         tab = ttk.Frame(self.tabs); self.tabs.add(tab, text="授权")
