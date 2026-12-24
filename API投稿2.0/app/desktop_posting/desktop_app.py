@@ -11,6 +11,7 @@ from .storage import StateStore
 from .models import ProjectRef
 from .worker import PostingWorker
 from .runtime_log import cleanup_logs
+from .copy_panel import CopyPanel
 
 
 class DesktopApp:
@@ -102,6 +103,7 @@ class DesktopApp:
         self.auto_proxy = tk.BooleanVar(value=False)
         limits_text = "→".join(str(limit) for limit in AUTO_PROXY_LIMITS)
         ttk.Checkbutton(speed, text=f"自动代理（{limits_text}）", variable=self.auto_proxy, command=self.save_auto_proxy).pack(side="left", padx=12)
+        self.copy_panel = CopyPanel(tab, self.store)
         pick = ttk.Frame(tab); pick.pack(fill="x", padx=10, pady=(0, 8)); ttk.Label(pick, text="选择项目").pack(side="left"); self.project_picker = ttk.Combobox(pick, state="readonly", width=55); self.project_picker.pack(side="left", padx=6); ttk.Button(pick, text="加入方案", command=self.add_picked_project).pack(side="left")
         self.plan_entries = ttk.Treeview(tab, columns=("project", "account", "limit"), show="headings"); self.plan_entries.heading("project", text="项目"); self.plan_entries.heading("account", text="账户"); self.plan_entries.heading("limit", text="每日投稿数量"); self.plan_entries.pack(fill="both", expand=True, padx=10, pady=8)
         buttons = ttk.Frame(tab); buttons.pack(fill="x", padx=10); ttk.Button(buttons, text="上移", command=lambda: self.move_selected(-1)).pack(side="left"); ttk.Button(buttons, text="下移", command=lambda: self.move_selected(1)).pack(side="left", padx=4); ttk.Button(buttons, text="移除项目", command=self.remove_selected).pack(side="left", padx=4)
@@ -151,6 +153,7 @@ class DesktopApp:
         return phase_limit or 1
 
     def refresh_entries(self, *, only_if_changed=False):
+        self.copy_panel.select_plan(self.active_plan_id)
         rows = self.store.list_plan_entries(self.active_plan_id) if self.active_plan_id else []
         if only_if_changed and rows == self._displayed_plan_entries:
             return
@@ -231,6 +234,7 @@ class DesktopApp:
         self.runtime_projects.pack(fill="x", padx=10, pady=(0, 8))
         ttk.Label(tab, text="\u8fd0\u884c\u65e5\u5fd7").pack(anchor="w", padx=10)
         self.event_log = tk.Text(tab, height=10, state="disabled"); self.event_log.pack(fill="both", expand=True, padx=10, pady=(0, 10)); self.worker = PostingWorker(self.base_dir, self.worker_event)
+        self.copy_panel.add_tab(self.tabs)
         self._refresh_runtime_status()
 
     def _refresh_runtime_status(self):
@@ -238,6 +242,8 @@ class DesktopApp:
             today = date.today().isoformat()
             sync_auto_proxy_plans(self.store, today)
             self.refresh_entries(only_if_changed=True)
+            self.copy_panel.refresh(bool(self.worker.thread and self.worker.thread.is_alive()
+                                         and not self.worker.stop_event.is_set()))
             plan_id = int(self.store.get_state("active_plan_id", "0") or 0)
             current_book = self.store.get_state("runtime_current_book", "")
             current_account = self.store.get_state("runtime_current_advertiser_id", "")
@@ -287,7 +293,7 @@ class DesktopApp:
 
     def worker_event(self, text):
         self.root.after(0, lambda: self._append_event(text))
-        if str(text).startswith(("worker_error:", "retry:", "terminal:")):
+        if str(text).startswith(("worker_error:", "retry:", "terminal:", "claim_lost:")):
             self.root.after(0, lambda: self.on_alert(f"API 投稿异常：{text}"))
 
     def _append_event(self, text):

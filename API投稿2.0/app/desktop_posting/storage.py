@@ -2,6 +2,8 @@ import re
 import sqlite3
 from pathlib import Path
 
+from .copy_store import COPY_SCHEMA, CopyStore, initialize_copy_deadlines
+
 
 UPSERT_STATE_SQL = (
     "INSERT INTO runtime_state(key,value) VALUES(?,?) "
@@ -67,7 +69,7 @@ CREATE TABLE IF NOT EXISTS catalog_projects (
 """
 
 
-class StateStore:
+class StateStore(CopyStore):
     def __init__(self, base_dir: Path):
         self.base_dir = Path(base_dir)
         self.db_path = self.base_dir / "data" / "state.db"
@@ -76,7 +78,8 @@ class StateStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         connection = self._connect()
         try:
-            connection.executescript(SCHEMA_SQL)
+            connection.executescript(SCHEMA_SQL + COPY_SCHEMA)
+            initialize_copy_deadlines(connection)
             existing = {row[1] for row in connection.execute("PRAGMA table_info(task_attempts)")}
             for name in ("quota_project_id", "advertiser_id", "project_id", "project_name", "template_id"):
                 if name not in existing:

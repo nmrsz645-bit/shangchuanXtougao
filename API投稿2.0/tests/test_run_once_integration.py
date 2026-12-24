@@ -66,28 +66,30 @@ class RunOnceIntegrationTests(unittest.TestCase):
             self.assertEqual(10, entries[0].daily_limit)
             return entries[0], project, template
 
-        def create(_, body, __, suffix, ___):
+        def create(_, body, __, suffix, ___, *, create_func):
             created_bodies.append(body)
-            return {"promotion_id": "promotion-1"}, suffix
+            return {"promotion_id": "3001"}, suffix
 
         with tempfile.TemporaryDirectory() as folder:
             base_dir, store, plan_id = self.make_base_dir(folder)
             with patch.object(runner, "refresh_if_needed", return_value={"access_token": "offline-token"}), \
                 patch.object(runner, "claim_next_task", return_value=self.task()), \
+                patch.object(runner, "prepare_submission", return_value="send.test"), \
+                patch.object(runner, "share_receipt"), \
                 patch.object(runner, "choose_compatible_target", side_effect=target), \
                 patch.object(runner, "search_materials", return_value=[{"filename": "test-book.mp4", "video_id": "video-1", "video_cover_id": "cover-1"}]), \
                 patch.object(runner, "create_with_unique_name", side_effect=create), \
-                patch.object(runner, "update_row", side_effect=lambda *args: row_updates.append(args[-1])), \
+                patch.object(runner, "write_posted", side_effect=lambda *args: row_updates.append(args[-1])), \
                 patch.object(runner, "mark_row_green"), \
                 patch.object(runner, "release_task"):
                 result = runner.run_once(base_dir)
 
-            self.assertEqual("posted:promotion-1", result)
+            self.assertEqual("posted:3001", result)
             self.assertEqual(self.app_id, created_bodies[0]["promotion_materials"]["mini_program_info"]["app_id"])
             self.assertIn(self.app_id, created_bodies[0]["promotion_materials"]["mini_program_info"]["url"])
             self.assertEqual(POSTED_STATUS, row_updates[0][POST_STATUS_HEADER])
             self.assertEqual(1, store.project_count(plan_id, "2001", date.today().isoformat()))
-            self.assertEqual("posted:promotion-1", store.get_state("runtime_last_result"))
+            self.assertEqual("posted:3001", store.get_state("runtime_last_result"))
 
     def test_crossing_midnight_selects_and_reserves_against_the_new_day(self):
         import desktop_posting.run_once as runner
@@ -130,17 +132,19 @@ class RunOnceIntegrationTests(unittest.TestCase):
                     patch.object(runner, "available_entries", side_effect=read_entries),
                     patch.object(runner, "refresh_if_needed", return_value={"access_token": "offline-token"}),
                     patch.object(runner, "claim_next_task", return_value=self.task()),
+                    patch.object(runner, "prepare_submission", return_value="send.test"),
+                    patch.object(runner, "share_receipt"),
                     patch.object(runner, "choose_compatible_target", side_effect=lookup_target),
                     patch.object(runner, "search_materials", return_value=[{"filename": "test-book.mp4", "video_id": "video-1", "video_cover_id": "cover-1"}]),
-                    patch.object(runner, "create_with_unique_name", return_value=({"promotion_id": "promotion-1"}, 0)),
-                    patch.object(runner, "update_row"),
+                    patch.object(runner, "create_with_unique_name", return_value=({"promotion_id": "3001"}, 0)),
+                    patch.object(runner, "write_posted"),
                     patch.object(runner, "mark_row_green"),
                     patch.object(runner, "release_task"),
                 ):
                     clock.today.return_value = old_day
                     result = runner.run_once(base_dir)
 
-                self.assertEqual("posted:promotion-1", result)
+                self.assertEqual("posted:3001", result)
                 self.assertEqual(10, store.project_count(plan_id, "2001", old_day.isoformat()))
                 self.assertEqual(1, store.project_count(plan_id, "2001", new_day.isoformat()))
 

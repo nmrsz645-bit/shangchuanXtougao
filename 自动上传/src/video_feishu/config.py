@@ -81,6 +81,9 @@ class SecretStore:
     SERVICE = "video-feishu-tool"
 
     def get(self, app_id: str) -> str:
+        # On Windows a blank account lookup can return another app's credential.
+        if not str(app_id or "").strip():
+            return ""
         import keyring
         return keyring.get_password(self.SERVICE, app_id) or ""
 

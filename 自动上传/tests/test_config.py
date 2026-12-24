@@ -1,9 +1,19 @@
-from video_feishu.config import JsonSettingsStore, RetryStore, Settings, app_data_dir
+from video_feishu.config import JsonSettingsStore, RetryStore, SecretStore, Settings, app_data_dir
 from video_feishu.startup import cleanup_old_versions, is_auto_start_enabled, set_auto_start, startup_file
 
 
 def test_new_install_requires_own_material_account_url():
     assert Settings().material_url == ""
+
+
+def test_empty_app_id_never_queries_saved_credentials(monkeypatch):
+    calls = []
+    monkeypatch.setattr("keyring.get_password", lambda service, account: calls.append((service, account)) or "test-value")
+    for account in ("", "   ", None):
+        assert SecretStore().get(account) == ""
+    assert calls == []
+    assert SecretStore().get("local-test-id") == "test-value"
+    assert calls == [(SecretStore.SERVICE, "local-test-id")]
 
 
 def test_saved_material_account_is_preserved(tmp_path):

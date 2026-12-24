@@ -63,7 +63,7 @@ def main() -> None:
     settings = load(config_path)
     if not settings.app_id:
         settings.app_id = api.settings.feishu_app_id or upload.vars["app_id"].get()
-    if not settings.secret:
+    if not settings.secret and str(settings.app_id or "").strip():
         settings.secret = api.settings.feishu_secret or upload.vars["secret"].get() or upload.secret_store.get(settings.app_id)
     if not settings.task_sheet_url:
         settings.task_sheet_url = api.settings.submission_sheet_url or upload.vars["paste_url"].get()
