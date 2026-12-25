@@ -14,6 +14,30 @@ class FeishuQueueTests(unittest.TestCase):
 
         self.assertIn("书名", validate_headers(["标签"]))
 
+    def test_only_a_and_e_can_share_the_book_header(self):
+        from desktop_posting.feishu_queue import REQUIRED_HEADERS, validate_headers
+
+        single = list(REQUIRED_HEADERS)
+        dual = single[:4] + ["书名"] + single[4:]
+        self.assertEqual([], validate_headers(single))
+        self.assertEqual([], validate_headers(dual))
+        self.assertEqual(["书名"], validate_headers(single + ["书名"]))
+        self.assertEqual(["书名"], validate_headers(["备注"] + dual[1:] + ["书名"]))
+        self.assertEqual(["书名"], validate_headers(dual + ["书名"]))
+        self.assertEqual(["领取批次号"], validate_headers(dual + ["领取批次号"]))
+
+    def test_empty_or_omitted_e_never_falls_back_to_a(self):
+        from desktop_posting.feishu_queue import find_claimable_row
+
+        headers = ["书名", "标签", "启动页", "程序链接", "书名"]
+        prefix = ["原书名", "标签值", "页面", "参数"]
+        rows = [prefix, prefix + [None], prefix + [""], prefix + ["  "], prefix + [" 已上传 "]]
+        self.assertIsNone(find_claimable_row(headers, rows, book_name="原书名"))
+        task = find_claimable_row(headers, rows, book_name="已上传")
+        self.assertEqual(6, task["row_number"])
+        self.assertEqual({"书名": "已上传", "标签": "标签值", "启动页": "页面", "程序链接": "参数"},
+                         task["values"])
+
     def test_tenant_token_accepts_top_level_feishu_response(self):
         from desktop_posting.feishu_client import tenant_token_from_response
 

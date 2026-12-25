@@ -166,6 +166,65 @@ def desks(tmp_path, monkeypatch):
     return platform, *pcs
 
 
+@pytest.fixture
+def upload_desks(desks, monkeypatch):
+    # The mock stores fields by name. Keep its 书名 as E and supply a distinct A on every read.
+    api, *_ = desks
+    api.headers.insert(4, "书名")
+    read = api.sheet
+
+    def sheet():
+        snapshot = read()
+        for row in snapshot[1:]:
+            row[0] = "原始书名"
+        return snapshot
+
+    monkeypatch.setattr(api, "sheet", sheet)
+    return desks
+
+
+def test_upload_sheet_skips_empty_e_and_posts_only_the_ready_row(upload_desks):
+    api, a, b = upload_desks
+    waiting = {**api.row, "书名": ""}
+    before = waiting.copy()
+    api.rows.insert(0, waiting)
+    assert runner.run_once(a, book_name="原始书名") == "no_task"
+    assert runner.run_once(a) == "posted:301"
+    assert runner.search_materials.call_args.args[-1] == "样本"
+    assert api.attempts == ["样本"] and api.row["投稿状态"] == "已投稿"
+    assert runner.run_once(b) == "no_task"
+    assert waiting == before
+
+
+def test_upload_sheet_waits_for_e_and_rechecks_it_before_posting(upload_desks):
+    api, a, _ = upload_desks
+    api.row["书名"] = None
+    assert runner.run_once(a) == "no_task"
+    runner.search_materials.assert_not_called()
+    assert not api.row["领取批次号"]
+
+    def clear_e(*_args):
+        api.row["书名"] = ""
+        return runner.search_materials.return_value
+
+    api.row["书名"] = "样本"
+    runner.search_materials.side_effect = clear_e
+    assert runner.run_once(a).startswith("claim_lost:")
+    assert api.attempts == [] and api.update_count == 0
+    assert StateStore(a).project_count(1, "201", date.today().isoformat()) == 0
+
+
+def test_upload_sheet_recovers_receipt_by_e_without_reposting(upload_desks):
+    api, a, b = upload_desks
+    api.fail_writes = 3
+    assert runner.run_once(a).startswith("retry:")
+    api.row["书名"] = ""
+    assert runner.run_once(b) == "no_task"
+    api.row["书名"] = "样本"
+    assert runner.run_once(b) == "posted:301"
+    assert api.attempts == ["样本"] and api.row["投稿状态"] == "已投稿"
+
+
 @pytest.mark.parametrize("enabled", [False, True])
 @pytest.mark.parametrize("takeover", [False, True])
 def test_accepted_once_even_after_429_restart_or_other_pc(desks, enabled, takeover):

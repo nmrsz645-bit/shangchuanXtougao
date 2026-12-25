@@ -13,13 +13,20 @@ CONFIRMED_PREFIX = "待补写."
 LEGACY_PENDING = "原单元已创建，等待补写飞书"
 
 
+def _first_posting_index(headers):
+    # 双书名模板中 A 是原书名，E 是上传成功后回填的书名。
+    # 只在读取时跳过 A，保留原表头和列号供复查与回写。
+    return 1 if len(headers) > 4 and headers[0] == headers[4] == "书名" else 0
+
+
 def validate_headers(headers):
-    return [name for name in REQUIRED_HEADERS if headers.count(name) != 1]
+    fields = headers[_first_posting_index(headers):]
+    return [name for name in REQUIRED_HEADERS if fields.count(name) != 1]
 
 
 def row_values(headers, row):
-    return {name: str(row[i]).strip() if i < len(row) and row[i] is not None else ""
-            for i, name in enumerate(headers)}
+    return {headers[i]: str(row[i]).strip() if i < len(row) and row[i] is not None else ""
+            for i in range(_first_posting_index(headers), len(headers))}
 
 
 def protected(values):
