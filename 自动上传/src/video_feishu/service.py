@@ -7,7 +7,7 @@ import secrets
 from .config import RetryStore, Settings
 from .feishu import FeishuClient, FeishuError, source_rows_by_last_book
 from .models import ExecutionItem, MoveStatus, PreviewItem, PreviewStatus, SourceRow, WriteStatus
-from .video_ops import move_video, remove_empty_descendants, scan_video_batches, validate_roots
+from .video_ops import VideoBusyError, move_video, remove_empty_descendants, scan_video_batches, validate_roots
 
 
 @dataclass(frozen=True)
@@ -119,8 +119,13 @@ class TaskService:
     def execute(self, preview: PreviewResult, confirmation_token: str) -> list[ExecutionItem]:
         if confirmation_token != preview.token:
             raise ValueError("预览确认已失效，请重新扫描")
+
+        def batch_key(item: PreviewItem) -> str | None:
+            # A real subfolder may also be named “根目录”.
+            return None if item.source.parent == preview.source_root else item.outer_folder
+
         results: list[ExecutionItem] = []
-        for _, batch in groupby(preview.items, key=lambda item: item.outer_folder):
+        for _, batch in groupby(preview.items, key=batch_key):
             batch_items = list(batch)
             batch_results: list[ExecutionItem] = []
             write_rows: list[list[object]] = []
@@ -138,6 +143,8 @@ class TaskService:
                         batch_results.append(ExecutionItem(item, MoveStatus.MOVED, WriteStatus.PENDING))
                     else:
                         batch_results.append(ExecutionItem(item, MoveStatus.MOVED, WriteStatus.NOT_REQUIRED))
+                except VideoBusyError as exc:
+                    batch_results.append(ExecutionItem(item, MoveStatus.SKIPPED, WriteStatus.NOT_REQUIRED, str(exc)))
                 except OSError as exc:
                     batch_results.append(ExecutionItem(item, MoveStatus.FAILED, WriteStatus.NOT_REQUIRED, str(exc)))
             if write_rows:
